@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<title>LightDrop Web — Offline QR File Transfer</title>
+
+<!-- Manifest (embedded via data URI) -->
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22LightDrop%20Web%22%2C%22short_name%22%3A%22LightDrop%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230f172a%22%2C%22theme_color%22%3A%22%230f172a%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%253D%2527http%253A%2F%2Fwww.w3.org%2F2000%2Fsvg%2527%2520viewBox%253D%25270%25200%252064%252064%2527%253E%253Crect%2520width%253D%252764%2527%2520height%253D%252764%2527%2520fill%253D%2527%25230f172a%2527%2F%253E%253Ctext%2520x%253D%252732%2527%2520y%253D%252742%2527%2520font-size%253D%252732%2527%2520text-anchor%253D%2527middle%2527%2520fill%253D%2527%252338bdf8%2527%253E%25E2%259A%25A1%253C%2Ftext%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%2264x64%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D">
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card2: #334155;
+    --accent: #38bdf8;
+    --accent2: #0ea5e9;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --success: #22c55e;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+    overflow-x: hidden;
+  }
+  h1 { font-size: 1.45rem; color: var(--accent); text-align: center; }
+  .subtitle { font-size: 0.82rem; color: var(--muted); text-align: center; margin: 4px 0 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab-btn {
+    padding: 10px 22px; border: none; border-radius: 10px;
+    background: var(--card); color: var(--text); cursor: pointer;
+    font-size: 0.95rem; transition: .2s; font-weight: 600;
+  }
+  .tab-btn.active { background: var(--accent); color: #0f172a; }
+  .panel {
+    display: none; width: 100%; max-width: 620px;
+    background: var(--card); border-radius: 14px;
+    padding: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.45);
+  }
+  .panel.active { display: block; }
+  .drop-zone {
+    border: 2px dashed #475569; border-radius: 12px;
+    padding: 26px 16px; text-align: center; cursor: pointer;
+    margin-bottom: 14px; transition: .2s;
+  }
+  .drop-zone.dragover { border-color: var(--accent); background: var(--card2); }
+  .drop-zone p { color: var(--muted); font-size: 0.9rem; }
+  input[type="file"] { display: none; }
+  #qrCanvas {
+    width: 100%; max-width: 300px; display: block;
+    margin: 14px auto; border-radius: 10px; background: #fff;
+  }
+  .info { font-size: 0.85rem; color: #cbd5e1; text-align: center; margin: 6px 0; }
+  #videoWrap { position: relative; max-width: 400px; margin: 0 auto 12px; }
+  #video { width: 100%; border-radius: 12px; background: #000; display: block; }
+  #torchBtn {
+    position: absolute; top: 10px; right: 10px;
+    background: rgba(0,0,0,.55); color: #fff; border: none;
+    padding: 8px 10px; border-radius: 8px; font-size: 0.85rem; cursor: pointer;
+  }
+  .progress-bar {
+    width: 100%; height: 10px; background: var(--card2);
+    border-radius: 6px; overflow: hidden; margin: 8px 0;
+  }
+  .progress-fill {
+    height: 100%; background: var(--accent); width: 0%;
+    transition: width .25s ease;
+  }
+  button.primary {
+    width: 100%; padding: 12px; border: none; border-radius: 10px;
+    background: var(--accent); color: #0f172a; font-weight: 700;
+    font-size: 0.95rem; cursor: pointer; margin-top: 10px;
+    transition: .2s;
+  }
+  button.primary:hover { background: var(--accent2); }
+  button.primary:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  input[type="password"], input[type="number"] {
+    width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569;
+    background: #0f172a; color: var(--text); font-size: 0.9rem;
+  }
+  .status { text-align: center; font-size: 0.85rem; margin-top: 8px; color: var(--accent); min-height: 20px; }
+  .hidden { display: none !important; }
+  .toggle-row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; font-size: .85rem; color: var(--muted); }
+  .switch { position: relative; width: 42px; height: 24px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: #475569; border-radius: 24px; transition: .3s;
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 18px; width: 18px;
+    left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .3s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(18px); }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    background: var(--card2); font-size: .72rem; color: var(--accent);
+  }
+  @media (max-width: 480px) {
+    h1 { font-size: 1.25rem; }
+    .tab-btn { padding: 9px 16px; font-size: .88rem; }
+  }
+</style>
+</head>
+<body>
+
+<h1>⚡ LightDrop Web</h1>
+<p class="subtitle">Bina internet ke QR codes se files transfer karein — Mobile, Laptop, PC sab par</p>
+
+<div class="tabs">
+  <button class="tab-btn active" id="tabSend">📤 Send</button>
+  <button class="tab-btn" id="tabReceive">📥 Receive</button>
+</div>
+
+<!-- SENDER PANEL -->
+<div class="panel active" id="sendPanel">
+  <div class="drop-zone" id="dropZone">
+    <p>📁 File drag karein ya click karke select karein</p>
+    <p style="font-size:.75rem;margin-top:6px;">Best for files up to 1–2 MB</p>
+    <input type="file" id="fileInput">
+  </div>
+
+  <div class="toggle-row">
+    <span>🔐 Password Encryption (AES-GCM)</span>
+    <label class="switch"><input type="checkbox" id="encToggle"><span class="slider"></span></label>
+  </div>
+  <div id="encBox" class="hidden">
+    <input type="password" id="encPassword" placeholder="Password likhein (receiver ko batana hoga)">
+  </div>
+
+  <div class="toggle-row" style="margin-top:8px;">
+    <span>⚙️ QR Speed (ms per frame)</span>
+    <input type="number" id="speedInput" value="180" min="80" max="500" step="20" style="width:90px;padding:6px;">
+  </div>
+
+  <div id="sendInfo" class="info"></div>
+  <canvas id="qrCanvas" class="hidden"></canvas>
+  <button class="primary" id="startSendBtn" disabled>Start Sending</button>
+  <div class="status" id="sendStatus"></div>
+</div>
+
+<!-- RECEIVER PANEL -->
+<div class="panel" id="receivePanel">
+  <div id="videoWrap">
+    <video id="video" playsinline muted></video>
+    <button id="torchBtn" class="hidden">🔦 Torch</button>
+  </div>
+
+  <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+  <div class="info" id="receiveInfo">Camera start karne ke liye button dabayein</div>
+
+  <div class="toggle-row">
+    <span>🔐 File encrypted hai (password required)</span>
+    <label class="switch"><input type="checkbox" id="decToggle"><span class="slider"></span></label>
+  </div>
+  <div id="decBox" class="hidden">
+    <input type="password" id="decPassword" placeholder="Password likhein">
+  </div>
+
+  <button class="primary" id="startReceiveBtn">Start Camera & Scan</button>
+  <div class="status" id="receiveStatus"></div>
+</div>
+
+<script>
+/* ============================================================
+   CONSTANTS
+============================================================ */
+const CHUNK_SIZE = 600;        // bytes per QR (binary)
+const QR_EC_LEVEL = 'L';       // low error correction = more capacity
+const MAX_QR_PAYLOAD = 2900;   // safety limit
+
+/* ============================================================
+   TAB SWITCHING
+============================================================ */
+const tabSend = document.getElementById('tabSend');
+const tabReceive = document.getElementById('tabReceive');
+const sendPanel = document.getElementById('sendPanel');
+const receivePanel = document.getElementById('receivePanel');
+
+tabSend.onclick = () => {
+  tabSend.classList.add('active'); tabReceive.classList.remove('active');
+  sendPanel.classList.add('active'); receivePanel.classList.remove('active');
+  stopCamera();
+};
+tabReceive.onclick = () => {
+  tabReceive.classList.add('active'); tabSend.classList.remove('active');
+  receivePanel.classList.add('active'); sendPanel.classList.remove('active');
+  stopSending();
+};
+
+/* ============================================================
+   SENDER
+============================================================ */
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const sendInfo = document.getElementById('sendInfo');
+const qrCanvas = document.getElementById('qrCanvas');
+const startSendBtn = document.getElementById('startSendBtn');
+const sendStatus = document.getElementById('sendStatus');
+const encToggle = document.getElementById('encToggle');
+const encBox = document.getElementById('encBox');
+const encPassword = document.getElementById('encPassword');
+const speedInput = document.getElementById('speedInput');
+
+let sendInterval = null;
+let chunks = [];
+let fileName = '', fileType = '', fileSize = 0;
+let currentIdx = 0;
+let sequence = [];
+
+encToggle.onchange = () => encBox.classList.toggle('hidden', !encToggle.checked);
+
+dropZone.onclick = () => fileInput.click();
+dropZone.ondragover = e => { e.preventDefault(); dropZone.classList.add('dragover'); };
+dropZone.ondragleave = () => dropZone.classList.remove('dragover');
+dropZone.ondrop = e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+};
+fileInput.onchange = e => { if (e.target.files.length) handleFile(e.target.files[0]); };
+
+async function handleFile(file) {
+  stopSending();
+  fileName = file.name;
+  fileType = file.type || 'application/octet-stream';
+  fileSize = file.size;
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+
+  // Optional encryption
+  let dataBytes = bytes;
+  if (encToggle.checked) {
+    const pass = encPassword.value.trim();
+    if (pass.length < 4) { alert('Password kam az kam 4 characters ka ho.'); return; }
+    sendStatus.textContent = '🔐 Encrypting...';
+    dataBytes = await encryptData(bytes, pass);
+  }
+
+  // Build chunks (base64)
+  chunks = [];
+  for (let i = 0; i < dataBytes.length; i += CHUNK_SIZE) {
+    const slice = dataBytes.slice(i, i + CHUNK_SIZE);
+    chunks.push(b64FromBytes(slice));
+  }
+
+  sendInfo.textContent = `📄 ${fileName} | ${(fileSize/1024).toFixed(1)} KB | ${chunks.length} QR frames`;
+  qrCanvas.classList.remove('hidden');
+  startSendBtn.disabled = false;
+  sendStatus.textContent = 'File ready. "Start Sending" dabayein.';
+
+  // Preview first header QR
+  const header = buildHeader();
+  await QRCode.toCanvas(qrCanvas, header, { width: 320, errorCorrectionLevel: QR_EC_LEVEL, margin: 1 });
+}
+
+function buildHeader() {
+  const encFlag = encToggle.checked ? 1 : 0;
+  return `H|${encFlag}|${fileName}|${fileType}|${fileSize}|${chunks.length}`;
+}
+
+startSendBtn.onclick = () => startSending();
+
+function startSending() {
+  if (!chunks.length) return;
+  stopSending();
+  startSendBtn.disabled = true;
+
+  const header = buildHeader();
+  const end = `E|${chunks.length}`;
+  const dataFrames = chunks.map((c, i) => `D|${i}|${c}`);
+  sequence = [header, ...dataFrames, end];
+
+  currentIdx = 0;
+  sendStatus.textContent = '📡 Sending... receiver camera se scan kare.';
+
+  const intervalMs = Math.max(80, Math.min(500, parseInt(speedInput.value) || 180));
+  sendInterval = setInterval(async () => {
+    const payload = sequence[currentIdx];
+    try {
+      await QRCode.toCanvas(qrCanvas, payload, {
+        width: 320, errorCorrectionLevel: QR_EC_LEVEL, margin: 1
+      });
+    } catch (err) { console.error('QR error', err); }
+    currentIdx = (currentIdx + 1) % sequence.length;
+  }, intervalMs);
+}
+
+function stopSending() {
+  if (sendInterval) clearInterval(sendInterval);
+  sendInterval = null;
+  startSendBtn.disabled = false;
+}
+
+/* ============================================================
+   RECEIVER
+============================================================ */
+const video = document.getElementById('video');
+const torchBtn = document.getElementById('torchBtn');
+const progressFill = document.getElementById('progressFill');
+const receiveInfo = document.getElementById('receiveInfo');
+const startReceiveBtn = document.getElementById('startReceiveBtn');
+const receiveStatus = document.getElementById('receiveStatus');
+const decToggle = document.getElementById('decToggle');
+const decBox = document.getElementById('decBox');
+const decPassword = document.getElementById('decPassword');
+
+let stream = null;
+let scanning = false;
+const scanCanvas = document.createElement('canvas');
+const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+
+let recvMeta = null;
+let recvChunks = {};
+let recvCount = 0;
+let lastFrameTime = 0;
+
+decToggle.onchange = () => decBox.classList.toggle('hidden', !decToggle.checked);
+
+startReceiveBtn.onclick = startCamera;
+
+async function startCamera() {
+  if (scanning) return;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    scanning = true;
+    startReceiveBtn.disabled = true;
+    receiveInfo.textContent = '📷 Camera on. QR frames ki taraf point karein...';
+    requestAnimationFrame(scanLoop);
+
+    // Torch support check
+    const track = stream.getVideoTracks()[0];
+    if (track && track.getCapabilities && track.getCapabilities().torch) {
+      torchBtn.classList.remove('hidden');
+      let torchOn = false;
+      torchBtn.onclick = async () => {
+        torchOn = !torchOn;
+        try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch(e){}
+        torchBtn.textContent = torchOn ? '🔦 Off' : '🔦 Torch';
+      };
+    }
+  } catch (err) {
+    receiveInfo.textContent = '❌ Camera error: ' + err.message;
+  }
+}
+
+function stopCamera() {
+  scanning = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  torchBtn.classList.add('hidden');
+  startReceiveBtn.disabled = false;
+}
+
+function scanLoop(ts) {
+  if (!scanning) return;
+  if (ts - lastFrameTime > 30 && video.readyState === video.HAVE_ENOUGH_DATA) {
+    lastFrameTime = ts;
+    scanCanvas.width = video.videoWidth;
+    scanCanvas.height = video.videoHeight;
+    scanCtx.drawImage(video, 0, 0, scanCanvas.width, scanCanvas.height);
+    const img = scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height);
+    const code = jsQR(img.data, scanCanvas.width, scanCanvas.height, { inversionAttempts: 'attemptBoth' });
+    if (code && code.data) handleScanned(code.data);
+  }
+  requestAnimationFrame(scanLoop);
+}
+
+function handleScanned(data) {
+  if (data.startsWith('H|')) {
+    const parts = data.split('|');
+    if (parts.length >= 6) {
+      const [, encFlag, name, type, size, total] = parts;
+      const isEncrypted = encFlag === '1';
+      if (!recvMeta || recvMeta.name !== name) {
+        recvMeta = {
+          name, type, size: parseInt(size), total: parseInt(total),
+          encrypted: isEncrypted
+        };
+        recvChunks = {};
+        recvCount = 0;
+        updateProgress();
+      }
+    }
+  } else if (data.startsWith('D|')) {
+    if (!recvMeta) return;
+    const idxEnd = data.indexOf('|', 2);
+    if (idxEnd === -1) return;
+    const idx = parseInt(data.substring(2, idxEnd));
+    const b64 = data.substring(idxEnd + 1);
+    if (!recvChunks[idx]) {
+      recvChunks[idx] = b64;
+      recvCount++;
+      updateProgress();
+    }
+  } else if (data.startsWith('E|')) {
+    if (!recvMeta) return;
+    if (recvCount >= recvMeta.total) finishReceive();
+    else {
+      receiveStatus.textContent = `⏳ ${recvMeta.total - recvCount} chunks missing... sender loop kar raha hai.`;
+    }
+  }
+}
+
+function updateProgress() {
+  if (!recvMeta) return;
+  const pct = Math.min(100, (recvCount / recvMeta.total) * 100);
+  progressFill.style.width = pct + '%';
+  receiveInfo.textContent = `📥 ${recvMeta.name} | ${recvCount}/${recvMeta.total} (${pct.toFixed(1)}%)`;
+}
+
+async function finishReceive() {
+  if (!recvMeta) return;
+  scanning = false;
+  stopCamera();
+  progressFill.style.width = '100%';
+
+  // Rebuild binary
+  const byteArrays = [];
+  for (let i = 0; i < recvMeta.total; i++) {
+    byteArrays.push(bytesFromB64(recvChunks[i] || ''));
+  }
+  const totalLen = byteArrays.reduce((a, b) => a + b.length, 0);
+  let combined = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const arr of byteArrays) { combined.set(arr, offset); offset += arr.length; }
+
+  // Decrypt if needed
+  if (recvMeta.encrypted) {
+    const pass = decPassword.value.trim();
+    if (!pass) {
+      receiveStatus.textContent = '🔐 File encrypted hai. Password likh kar dobara scan karein.';
+      startReceiveBtn.disabled = false;
+      return;
+    }
+    try {
+      receiveStatus.textContent = '🔓 Decrypting...';
+      combined = await decryptData(combined, pass);
+    } catch (e) {
+      receiveStatus.textContent = '❌ Galat password ya corrupt data.';
+      startReceiveBtn.disabled = false;
+      return;
+    }
+  }
+
+  const blob = new Blob([combined], { type: recvMeta.type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = recvMeta.name || 'received_file';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  receiveStatus.textContent = '✅ File receive ho gayi! Download ho rahi hai.';
+  startReceiveBtn.disabled = false;
+  startReceiveBtn.textContent = 'Scan Another File';
+  recvMeta = null; recvChunks = {}; recvCount = 0;
+  progressFill.style.width = '0%';
+}
+
+/* ============================================================
+   HELPERS: Base64 & Crypto
+============================================================ */
+function b64FromBytes(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+function bytesFromB64(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function deriveKey(password, salt) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptData(bytes, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, key, bytes
+  ));
+  const out = new Uint8Array(16 + 12 + cipher.length);
+  out.set(salt, 0); out.set(iv, 16); out.set(cipher, 28);
+  return out;
+}
+
+async function decryptData(bytes, password) {
+  if (bytes.length < 28) throw new Error('Data too short');
+  const salt = bytes.slice(0, 16);
+  const iv = bytes.slice(16, 28);
+  const cipher = bytes.slice(28);
+  const key = await deriveKey(password, salt);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+  return new Uint8Array(plain);
+}
+
+/* ============================================================
+   SERVICE WORKER (offline PWA)
+============================================================ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    const swCode = `
+      const CACHE = 'lightdrop-v1';
+      self.addEventListener('install', e => self.skipWaiting());
+      self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+      self.addEventListener('fetch', e => {
+        e.respondWith(
+          caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+            return caches.open(CACHE).then(c => { c.put(e.request, res.clone()); return res; });
+          }).catch(() => caches.match('/')))
+        );
+      });
+    `;
+    const blob = new Blob([swCode], { type: 'application/javascript' });
+    const swUrl = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(swUrl).catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
